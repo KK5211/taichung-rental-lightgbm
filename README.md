@@ -9,114 +9,92 @@ app_port: 7860
 
 # 臺中市租屋每坪租金預測 WebApp
 
-本專案是一個以 Python、Solara、leafmap 與 LightGBM 建立的臺中市租屋每坪租金預測 WebApp，可部署於 HuggingFace Spaces。模型使用 `Taichung_rental_houses_v4.gpkg` 的租屋點位與屬性資料，依據課堂 notebook 的 F3_SPATIAL 特徵集訓練 LightGBM 模型，預測目標為 `ln_rent`，並在介面中還原為「元 / 坪」。
+本專案用 Python、Solara、leafmap 與 LightGBM 建立互動式 WebApp：在地圖上點選位置、輸入房屋屬性，就能預測臺中市租屋的每坪租金。這個 repository 是課程範本，學生 fork 之後，在 GitHub Codespaces 執行與修改。
+
+> 最上方的 YAML 區塊是部署到 HuggingFace Space 才會用到的設定，執行 App 用不到，但請不要刪除。HuggingFace 免費帳號已經不能建立 Docker Space，課程只在 Codespaces（或自己的電腦）執行，不部署。
+
+## 快速開始（GitHub Codespaces）
+
+1. 按右上角 `Fork`，在自己的帳號建立副本。
+2. 在**自己的 fork** 按 `Code` → `Codespaces` → `Create codespace on main`。
+3. 在 Codespace 的終端機執行：
+
+   ```bash
+   git lfs pull
+   python -m pip install -r requirements.txt
+   solara run app.py --host=0.0.0.0 --port=8765
+   ```
+
+4. 從右下角的提示或 `PORTS` 面板開啟 8765。網址格式是 `https://<codespace 名稱>-8765.app.github.dev`。
+
+詳細步驟、常見問題與修改方式：
+
+- [操作說明（Codespace 版）](<學生複製與部署WebApp操作說明(Codespace版).md>)：課堂主要流程。
+- [操作說明（本機開發版）](<學生複製與部署WebApp操作說明(本機開發版).md>)：在自己的電腦用 VS Code 搭配 uv 執行。
 
 ## 主要功能
 
-- 首頁儀表板：呈現模型表現指標、特徵變數說明、LightGBM 特徵重要性與 SHAP 平均絕對貢獻度。
-- 地圖預測頁：以 OpenStreetMap 與租屋點位圖層顯示臺中市租屋樣本，使用紅色漸層呈現 `ln_rent` 大小。
-- 互動式座標選取：使用者可在地圖上點選目標房屋位置，或拖曳目標標記調整座標。
-- 空間區位特徵計算：根據目標座標計算道路距離、500 公尺環域 POI 數量、核心區判斷與空間滯後特徵。
-- 租金預測：結合使用者輸入的房屋屬性與後端空間特徵，代入 LightGBM 模型預測每坪租金。
+- **首頁儀表板：** 呈現模型表現指標、特徵變數說明、LightGBM 特徵重要性，以及 SHAP 平均絕對貢獻度。
+- **地圖預測頁：** 以 OpenStreetMap 與租屋點位圖層顯示臺中市的租屋樣本，用紅色漸層呈現 `ln_rent` 的大小。
+- **互動式選取座標：** 在地圖上點選目標位置，或拖曳目標標記調整座標。
+- **計算區位特徵：** 依目標座標計算道路距離、500 公尺環域內的 POI 數量、是否位於核心區，以及空間落後特徵。
+- **預測租金：** 結合使用者輸入的房屋屬性與計算出的區位特徵，代入 LightGBM 模型預測每坪租金。
 
-## 專案資料需求
+## 模型
 
-部署時，repository 需包含下列資料與圖層：
+- **資料：** `Taichung_rental_houses_v4.gpkg` 的租屋點位與屬性。
+- **特徵與目標：** 隨機抽 30,000 筆，使用課堂 notebook 的 F3_SPATIAL 特徵集，共 29 個特徵。預測目標是 `ln_rent`，介面中再還原為「元／坪」。
+- **表現：** 隨機切出 20% 作為測試資料，R² 為 0.7011，RMSE 為 0.1818（`ln_rent` 尺度，相當於典型誤差約兩成）。
+- **存檔：** 模型存在 `artifacts/lightgbm_rent_model.joblib`，訓練時間為 2026-05-23。
 
-- `Taichung_rental_houses_v4.gpkg`
-- `POIs/112Taichung_road_network.gpkg`
-- `POIs/Taichung_rail_stations.gpkg`
-- `POIs/Taichung_MRT.gpkg`
-- `POIs/Taichung_youbikes.gpkg`
-- `POIs/Taichung_highway_inters.gpkg`
-- `POIs/Taichung_parks.gpkg`
-- `POIs/Taichung_schools.gpkg`
-- `POIs/Taichung_temples.gpkg`
-- `POIs/Taichung_stores.gpkg`
-- `POIs/Taichung_busstops.gpkg`
-- `POIs/Taichung_medical_service.gpkg`
-- `POIs/taichung_town_joined_2.gpkg`
+## 使用限制
 
-注意：YouBike 區位特徵必須使用 `POIs/Taichung_youbikes.gpkg` 中的 `youbike20` 圖層。本專案不會以其他資料替代 YouBike 圖資。
+- **資料時間：** 預測值反映訓練資料的時間與範圍，不代表現在的行情。
+- **適用範圍：** 只適用臺中市內、與訓練資料相似的物件。租屋樣本稀少的地區，以及坪數、管理費等超出訓練資料範圍的輸入，預測較不可靠。
+- **驗證方式：** 測試資料是隨機切分，不是空間交叉驗證，對沒有樣本的地區可能高估準確度。
+- **預測不等於因果：** 這是預測模型，特徵重要性與 SHAP 呈現的是相關，不能解讀成「加裝電梯會讓租金上漲多少」這類因果效果。
 
-## 主要檔案與資料夾
+## 專案結構
 
-- `app.py`：Solara WebApp 入口檔，載入 `src.ui.Page`。
-- `src/config.py`：集中管理資料路徑、模型特徵、POI 圖層名稱、核心區定義與特徵說明。
-- `src/model.py`：負責 LightGBM 模型訓練、載入、標準化、特徵工程、模型指標與租金預測。
-- `src/spatial.py`：負責讀取 POI、道路網、行政區圖層，並計算道路距離、環域數量、直線距離與核心區變數。
-- `src/map_view.py`：負責 leafmap / ipyleaflet 互動式地圖、租屋點位圖層與地圖點選座標事件。
-- `src/ui.py`：負責 Solara 頁籤、首頁儀表板、地圖預測頁與使用者輸入表單。
-- `scripts/train_model.py`：重建 `artifacts/lightgbm_rent_model.joblib`。
-- `scripts/build_spatial_cache.py`：重建 `artifacts/spatial_cache.joblib`。
-- `artifacts/`：儲存已訓練模型與空間快取，可降低 HuggingFace Space 啟動時間。
-- `requirements.txt`：Python 套件需求。
-- `Dockerfile`：HuggingFace Docker Space 的容器建置與啟動設定。
-- `.gitattributes`：設定 `.gpkg` 與 `.joblib` 為大型二進位檔。
-- `.gitignore`：排除快取、暫存與本機環境檔案。
+| 檔案或資料夾 | 角色 |
+|---|---|
+| `app.py` | Solara App 的入口，載入 `src/ui.py` 的 `Page`。 |
+| `src/config.py` | 資料路徑、模型特徵、POI 圖層名稱、核心區定義與特徵說明。 |
+| `src/model.py` | 模型的訓練、載入、標準化與預測，以及空間落後特徵。 |
+| `src/spatial.py` | 讀取 POI、路網、行政區圖層，計算道路距離、環域數量與核心區變數。 |
+| `src/map_view.py` | leafmap／ipyleaflet 互動式地圖與點選事件。 |
+| `src/ui.py` | Solara 頁籤、首頁儀表板、地圖預測頁與輸入表單。 |
+| `scripts/train_model.py` | 重建 `artifacts/lightgbm_rent_model.joblib`。 |
+| `scripts/build_spatial_cache.py` | 重建 `artifacts/spatial_cache.joblib`。 |
+| `artifacts/`、`POIs/`、`*.gpkg` | 模型、空間快取與圖資，由 Git LFS 管理（約 70 MB）。 |
+| `Dockerfile`、`HuggingFace部署說明.txt` | 部署到 HuggingFace Docker Space 用（需要 PRO 帳號）。 |
 
-## 本機執行
+**需要的 POI 圖層：** 下列檔案都放在 `POIs/`。
 
-安裝套件：
-
-```bash
-python -m pip install -r requirements.txt
-```
-
-可選：預先建立模型與空間快取 artifact：
-
-```bash
-python scripts/train_model.py
-python scripts/build_spatial_cache.py
-```
-
-啟動 Solara：
-
-```bash
-python -m solara run app.py --host=127.0.0.1 --port=8765
-```
-
-瀏覽器開啟：
-
-```text
-http://127.0.0.1:8765
-```
+- `112Taichung_road_network.gpkg`
+- `Taichung_rail_stations.gpkg`
+- `Taichung_MRT.gpkg`
+- `Taichung_youbikes.gpkg`：YouBike 特徵必須使用其中的 `youbike20` 圖層。
+- `Taichung_highway_inters.gpkg`
+- `Taichung_parks.gpkg`
+- `Taichung_schools.gpkg`
+- `Taichung_temples.gpkg`
+- `Taichung_stores.gpkg`
+- `Taichung_busstops.gpkg`
+- `Taichung_medical_service.gpkg`
+- `taichung_town_joined_2.gpkg`
 
 ## 環境變數
 
-地圖最多渲染點數：
+| 變數 | 預設值 | 作用 |
+|---|---|---|
+| `APP_MAP_MAX_POINTS` | `15000` | 地圖最多畫幾個租屋點；`0` 代表全部畫出。 |
+| `APP_MAP_HEIGHT` | `calc(100vh - 96px)` | 地圖高度，也可以寫固定值，例如 `820px`。 |
 
-```powershell
-$env:APP_MAP_MAX_POINTS="15000"
-```
+## 部署（選用，需要 HuggingFace PRO 帳號）
 
-`APP_MAP_MAX_POINTS="0"` 表示不抽樣、顯示全部租屋點。
+本專案可以用 Docker SDK 部署到 HuggingFace Space（`Dockerfile` 以 `solara run` 在 port 7860 啟動）。不過自 2026 年起，免費帳號已經不能建立 Docker Space。部署步驟見 Codespace 版操作說明的附錄。
 
-地圖高度：
+## 授權
 
-```powershell
-$env:APP_MAP_HEIGHT="calc(100vh - 96px)"
-```
-
-或指定固定高度：
-
-```powershell
-$env:APP_MAP_HEIGHT="820px"
-```
-
-## HuggingFace Spaces 部署
-
-本專案使用 Docker SDK 部署。HuggingFace Docker Spaces 可支援 Gradio / Streamlit 以外的自訂 WebApp；本專案以 `Dockerfile` 啟動 Solara，並在 `README.md` YAML metadata 中設定：
-
-```yaml
-sdk: docker
-app_port: 7860
-```
-
-詳細部署流程請參考本專案的 `HuggingFace部署說明.txt`。
-
-## 參考文件
-
-- HuggingFace Docker Spaces：https://huggingface.co/docs/hub/main/en/spaces-sdks-docker
-- HuggingFace Hub 上傳檔案：https://huggingface.co/docs/huggingface_hub/guides/upload
-- HuggingFace Repository 入門：https://huggingface.co/docs/hub/repositories-getting-started
+MIT License，見 `LICENSE`。

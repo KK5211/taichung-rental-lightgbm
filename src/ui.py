@@ -1,3 +1,5 @@
+"""Solara 使用者介面，包含首頁與地圖預測頁。"""
+
 from __future__ import annotations
 
 import html
@@ -11,10 +13,12 @@ from .map_view import MAP_CENTER, create_leafmap_widget
 from .model import feature_description_table, load_or_train_bundle, predict_rent_per_ping
 from .spatial import compute_location_features, load_or_build_spatial_cache
 
+# reactive 變數會讓 Solara 在值改變時自動更新畫面。
 target_lat = solara.reactive(float(MAP_CENTER[0]))
 target_lon = solara.reactive(float(MAP_CENTER[1]))
 selected_tab = solara.reactive(0)
 
+# 這些字典把模型欄位名稱轉成介面上容易閱讀的中文。
 BINARY_LABELS = {
     "pet_friendly": "可養寵物",
     "limited": "租屋限制",
@@ -33,6 +37,7 @@ CONT_LABELS = {
     "sum_equip_idx": "設備指標總和",
 }
 
+# APP_CSS 直接放入頁面，控制首頁與地圖頁的版面和顏色。
 APP_CSS = """
 :root {
   --ds-ink: #16324f;
@@ -280,19 +285,23 @@ APP_CSS = """
 
 
 def _yes_no(value: str) -> float:
+    # 模型需要 1 或 0；介面顯示給使用者的是「是」或「否」。
     return 1.0 if value == "是" else 0.0
 
 
 def _display_table(df: pd.DataFrame, max_rows: int | None = None):
+    # 顯示 pandas 表格；必要時只顯示前幾列。
     table = df if max_rows is None else df.head(max_rows)
     solara.display(table.reset_index(drop=True))
 
 
 def _table_html(df: pd.DataFrame) -> str:
+    # 將 DataFrame 轉成 HTML 表格，才能套用自訂 CSS。
     return df.reset_index(drop=True).to_html(index=False, border=0, classes="app-table", escape=True)
 
 
 def _panel_html(title: str, body: str, kicker: str = "", subtitle: str = "") -> str:
+    # 統一產生首頁卡片面板，讓不同區塊風格一致。
     kicker_html = f"<div class='panel-kicker'>{html.escape(kicker)}</div>" if kicker else ""
     subtitle_html = f"<p class='panel-subtitle'>{html.escape(subtitle)}</p>" if subtitle else ""
     return (
@@ -303,12 +312,14 @@ def _panel_html(title: str, body: str, kicker: str = "", subtitle: str = "") -> 
 
 
 def _table_panel_html(title: str, df: pd.DataFrame, height: str, kicker: str = "", subtitle: str = "") -> str:
+    # 產生內含可捲動表格的面板。
     table = _table_html(df)
     body = f"<div class='app-table-wrap' style='height:{height}'>{table}</div>"
     return _panel_html(title, body, kicker=kicker, subtitle=subtitle)
 
 
 def _metrics_panel_html(metrics: dict, trained_rows: int, created_at: str) -> str:
+    # 將模型指標整理成首頁上方的四個數字卡。
     labels = [("R2", "R2"), ("RMSE", "RMSE"), ("MAE", "MAE"), ("MAPE_pct", "MAPE %")]
     tiles = "".join(
         f"<div class='metric-tile'><div class='metric-label'>{html.escape(label)}</div>"
@@ -323,6 +334,7 @@ def _metrics_panel_html(metrics: dict, trained_rows: int, created_at: str) -> st
 
 
 def _home_html(bundle: dict) -> str:
+    # 首頁會顯示專案介紹、模型表現、特徵重要性與 SHAP 表格。
     feature_df = feature_description_table()
     fi = bundle["feature_importance"].copy()
     fi["說明"] = fi["Feature"].map(FEATURE_DESCRIPTIONS)
@@ -356,11 +368,13 @@ def _home_html(bundle: dict) -> str:
 
 @solara.component
 def HomePage(bundle: dict):
+    # unsafe_innerHTML 用於插入我們自己組好的 HTML。
     solara.HTML(tag="div", unsafe_innerHTML=_home_html(bundle))
 
 
 @solara.component
 def MapPanel():
+    # 左側地圖面板，使用 use_memo 避免每次畫面更新都重建地圖。
     with solara.Column(classes=["map-shell"], style={"width": "100%"}):
         map_widget = solara.use_memo(lambda: create_leafmap_widget(target_lat, target_lon), [])
         solara.display(map_widget)
@@ -376,7 +390,10 @@ def MapPanel():
 
 @solara.component
 def ControlPanel(bundle: dict, spatial_cache: dict):
+    # 右側控制面板，讓使用者輸入目標房屋物件的屬性。
     stats = bundle["feature_stats"]
+
+    # 每個輸入欄位都用 reactive 狀態保存目前值。
     continuous_state = {
         key: solara.use_reactive(float(stats[key]["median"])) for key in USER_CONTINUOUS
     }
@@ -385,6 +402,7 @@ def ControlPanel(bundle: dict, spatial_cache: dict):
     error = solara.use_reactive("")
 
     with solara.Column(classes=["control-shell"], style={"width": "100%"}):
+        # 操作說明與目前目標座標。
         solara.HTML(
             tag="div",
             unsafe_innerHTML=(
@@ -396,6 +414,7 @@ def ControlPanel(bundle: dict, spatial_cache: dict):
         )
 
         with solara.Column(classes=["control-section"]):
+            # 連續數值特徵使用滑桿輸入。
             solara.HTML(tag="div", unsafe_innerHTML="<div class='section-label'>房屋物件數值屬性</div>")
             for key, state in continuous_state.items():
                 item = stats[key]
@@ -408,6 +427,7 @@ def ControlPanel(bundle: dict, spatial_cache: dict):
                 )
 
         with solara.Column(classes=["control-section"]):
+            # 類別或二元特徵使用下拉選單輸入。
             solara.HTML(tag="div", unsafe_innerHTML="<div class='section-label'>房屋物件類別屬性</div>")
             binary_items = list(binary_state.items())
             for i in range(0, len(binary_items), 2):
@@ -417,10 +437,12 @@ def ControlPanel(bundle: dict, spatial_cache: dict):
                             solara.Select(BINARY_LABELS[key], values=["否", "是"], value=state)
 
         def run_prediction():
+            # 使用者按下按鈕後，先計算區位特徵，再代入模型預測。
             try:
                 location = compute_location_features(target_lon.value, target_lat.value, spatial_cache)
                 user_inputs = {key: float(state.value) for key, state in continuous_state.items()}
                 user_inputs.update({key: _yes_no(state.value) for key, state in binary_state.items()})
+                # predict_rent_per_ping 會回傳 ln_rent 與還原後的每坪租金。
                 result = predict_rent_per_ping(
                     bundle,
                     user_inputs,
@@ -440,6 +462,7 @@ def ControlPanel(bundle: dict, spatial_cache: dict):
             solara.Error(error.value)
 
         if prediction.value:
+            # 有預測結果時，顯示租金結果與區位計算細節。
             pred = prediction.value["prediction"]
             loc = prediction.value["location"]
             solara.HTML(
@@ -457,6 +480,7 @@ def ControlPanel(bundle: dict, spatial_cache: dict):
 
 @solara.component
 def PredictionPage(bundle: dict, spatial_cache: dict):
+    # 地圖預測頁分成左右兩欄：左側地圖、右側輸入與結果。
     with solara.Row(
         gap="18px",
         classes=["codex-app-page", "map-page"],
@@ -484,8 +508,11 @@ def PredictionPage(bundle: dict, spatial_cache: dict):
 
 @solara.component
 def Page():
+    # Page 是整個 Solara app 的根元件。
     solara.Title("臺中市租金預測 LightGBM WebApp")
     solara.HTML(tag="style", unsafe_innerHTML=APP_CSS)
+
+    # use_memo 讓模型與空間快取只載入一次，避免每次互動都重新讀檔。
     bundle = solara.use_memo(load_or_train_bundle, [])
     spatial_cache = solara.use_memo(load_or_build_spatial_cache, [])
     with solara.lab.Tabs(value=selected_tab, grow=True, color="#0f766e", slider_color="#b91c1c"):

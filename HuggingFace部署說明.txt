@@ -1,3 +1,5 @@
+【2026-12 註】HuggingFace 免費帳號已不能建立 Docker Space（需要 PRO 帳號）。115-1 課程只在 GitHub Codespaces 或本機執行，不部署。本文件是 2026-05 的部署筆記，保留作為參考；有 PRO 帳號要部署時，以《學生複製與部署WebApp操作說明(Codespace版).md》的附錄為準。
+
 臺中市租屋每坪租金預測 WebApp：HuggingFace Spaces 部署說明
 ========================================================
 

@@ -1,7 +1,14 @@
+"""訓練、載入與使用 LightGBM 租金預測模型。"""
+
+# `from __future__ import annotations` 讓型別註記延後解析。
+# 這對程式執行結果沒有直接影響，主要是幫助 Python 與工具處理 type hints。
 from __future__ import annotations
 
 import math
 import time
+
+# lru_cache 可將函式結果暫存在記憶體中。
+# 這裡用來避免模型在同一次 WebApp 執行期間被重複讀取或訓練。
 from functools import lru_cache
 from typing import Any
 
@@ -32,6 +39,7 @@ from .config import (
 
 
 def _safe_numeric(series, fill_value: float = 0.0) -> pd.Series:
+    # 將欄位轉成數值；無法轉換的值用中位數補上。
     values = pd.to_numeric(series, errors="coerce")
     if values.notna().any():
         fill_value = float(values.median())
@@ -39,6 +47,7 @@ def _safe_numeric(series, fill_value: float = 0.0) -> pd.Series:
 
 
 def add_engineered_features(df: pd.DataFrame) -> pd.DataFrame:
+    # 建立模型需要的衍生特徵，例如設備總分與交互作用。
     out = df.copy()
     for col in ["furniture_idx", "other_app_idx", "media_idx"]:
         if col not in out:
@@ -56,8 +65,11 @@ def add_engineered_features(df: pd.DataFrame) -> pd.DataFrame:
 
 
 def _compute_knn_lags(gdf: gpd.GeoDataFrame, k: int = KNN_K) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    # KNN lag 會用每筆租屋點附近的 k 筆鄰居，計算空間平均值。
     coords = np.column_stack([gdf.geometry.x.to_numpy(), gdf.geometry.y.to_numpy()])
     tree = cKDTree(coords)
+
+    # 對訓練資料本身查鄰居時，第一個鄰居通常是自己，所以後面會排除自己。
     query_k = min(k + 1, len(coords))
     _, idx = tree.query(coords, k=query_k)
     neighbors = idx.reshape(-1, 1) if query_k == 1 else idx[:, 1:]
@@ -67,6 +79,7 @@ def _compute_knn_lags(gdf: gpd.GeoDataFrame, k: int = KNN_K) -> tuple[np.ndarray
 
 
 def _feature_stats(raw: pd.DataFrame) -> dict[str, dict[str, float]]:
+    # 右側滑桿需要最小值、最大值、中位數與步進值。
     stats: dict[str, dict[str, float]] = {}
     for col in USER_CONTINUOUS:
         series = _safe_numeric(raw[col], 0)
@@ -85,6 +98,9 @@ def _feature_stats(raw: pd.DataFrame) -> dict[str, dict[str, float]]:
 
 
 def _metrics(y_true: np.ndarray, y_pred: np.ndarray) -> dict[str, float]:
+    # 計算首頁要顯示的模型表現指標。
+    # `-> dict[str, float]` 是型別註記，表示這個函式預期回傳字典：
+    # key 是字串，例如 "R2"；value 是浮點數，例如 0.7011。
     return {
         "R2": round(float(r2_score(y_true, y_pred)), 4),
         "RMSE": round(float(np.sqrt(mean_squared_error(y_true, y_pred))), 4),
@@ -94,12 +110,14 @@ def _metrics(y_true: np.ndarray, y_pred: np.ndarray) -> dict[str, float]:
 
 
 def _prepare_training_frame() -> tuple[gpd.GeoDataFrame, StandardScaler, dict[str, dict[str, float]], np.ndarray]:
+    # 讀取原始租屋資料，整理成模型可以訓練的表格。
     if not DATA_PATH.exists():
         raise FileNotFoundError(f"找不到訓練資料：{DATA_PATH}")
     gdf = gpd.read_file(DATA_PATH).to_crs(EPSG_MODEL)
     gdf = gdf[gdf.geometry.notna() & ~gdf.geometry.is_empty].copy()
     gdf = add_engineered_features(gdf)
 
+    # 如果必要欄位缺少，提早報錯會比讓模型訓練到一半才壞掉更清楚。
     required = ["ln_rent", *BASE_X]
     missing = [col for col in required if col not in gdf.columns]
     if missing:
@@ -111,6 +129,7 @@ def _prepare_training_frame() -> tuple[gpd.GeoDataFrame, StandardScaler, dict[st
     gdf = gdf.dropna(subset=["ln_rent"]).copy()
 
     stats = _feature_stats(gdf)
+    # StandardScaler 會把連續變數轉成平均 0、標準差 1 的尺度。
     scaler = StandardScaler()
     gdf_s = gdf.copy()
     gdf_s[CONTINUOUS_VARS] = scaler.fit_transform(gdf[CONTINUOUS_VARS])
@@ -121,6 +140,7 @@ def _prepare_training_frame() -> tuple[gpd.GeoDataFrame, StandardScaler, dict[st
 
 
 def train_and_save_model(artifact_path=MODEL_ARTIFACT_PATH, ml_n: int = ML_N) -> dict[str, Any]:
+    # 訓練模型，並把模型、標準化器與相關資料一起存成 joblib 檔。
     ARTIFACT_DIR.mkdir(parents=True, exist_ok=True)
     gdf_s, scaler, stats, coords = _prepare_training_frame()
     n = min(int(ml_n), len(gdf_s))
@@ -129,12 +149,14 @@ def train_and_save_model(artifact_path=MODEL_ARTIFACT_PATH, ml_n: int = ML_N) ->
     gdf_ml = gdf_s.iloc[idx_ml].reset_index(drop=True)
     y = gdf_ml["ln_rent"].to_numpy(dtype=float)
 
+    # 將資料切成訓練集與測試集，用測試集估計模型表現。
     idx_train, idx_test = train_test_split(np.arange(n), test_size=0.2, random_state=SEED)
     X_train = gdf_ml.iloc[idx_train][FEATURE_COLUMNS]
     X_test = gdf_ml.iloc[idx_test][FEATURE_COLUMNS]
     y_train = y[idx_train]
     y_test = y[idx_test]
 
+    # LightGBM 是這個 WebApp 使用的主要機器學習模型。
     model = lgb.LGBMRegressor(
         n_estimators=200,
         learning_rate=0.05,
@@ -153,6 +175,7 @@ def train_and_save_model(artifact_path=MODEL_ARTIFACT_PATH, ml_n: int = ML_N) ->
         {"Feature": FEATURE_COLUMNS, "LightGBM_importance": model.feature_importances_}
     ).sort_values("LightGBM_importance", ascending=False)
 
+    # SHAP 可用來解釋各特徵對預測的平均貢獻；若失敗不影響模型使用。
     shap_importance = pd.DataFrame({"Feature": FEATURE_COLUMNS, "Mean_abs_SHAP": np.nan})
     try:
         import shap
@@ -166,6 +189,7 @@ def train_and_save_model(artifact_path=MODEL_ARTIFACT_PATH, ml_n: int = ML_N) ->
     except Exception as exc:
         shap_importance["note"] = f"SHAP 計算未完成：{exc}"
 
+    # bundle 是一包模型所需資料，預測時會整包載入。
     bundle = {
         "model": model,
         "scaler": scaler,
@@ -186,24 +210,40 @@ def train_and_save_model(artifact_path=MODEL_ARTIFACT_PATH, ml_n: int = ML_N) ->
 
 
 def _hydrate_bundle(bundle: dict[str, Any]) -> dict[str, Any]:
+    # 函式名稱前面的底線 `_` 表示：這是本檔案內部使用的輔助函式。
+    # hydrate 可理解成「補回執行時需要的狀態」。
+    # joblib 檔案中保存了 rental_coords，但預測時還需要 rental_tree 才能快速找最近鄰。
+    # 所以模型資料包 bundle 載入後，要在這裡重新建立 KDTree。
+    #
+    # `bundle = dict(bundle)` 會複製一份字典，避免直接修改外面傳進來的原始物件。
     bundle = dict(bundle)
+
+    # cKDTree 會把所有租屋點座標整理成快速搜尋結構。
+    # 之後 estimate_spatial_lags() 就能快速找出目標房屋附近的 20 筆租屋點。
     bundle["rental_tree"] = cKDTree(bundle["rental_coords"])
     return bundle
 
 
 @lru_cache(maxsize=1)
 def load_or_train_bundle() -> dict[str, Any]:
+    # 若已有模型檔就直接載入；沒有模型檔才重新訓練。
+    # maxsize=1 表示同一次執行期間只保留一份模型 bundle 快取。
     if MODEL_ARTIFACT_PATH.exists():
         return _hydrate_bundle(joblib.load(MODEL_ARTIFACT_PATH))
     return train_and_save_model(MODEL_ARTIFACT_PATH)
 
 
 def estimate_spatial_lags(bundle: dict[str, Any], x: float, y: float, k: int = KNN_K) -> dict[str, float]:
+    # 根據目標房屋座標，找附近 k 筆既有租屋點來計算空間特徵。
+    # 這裡的 `-> dict[str, float]` 表示回傳值是一個字典，
+    # 例如 {"Wy": 6.5, "W_pet_friendly": 0.4}。
     query_k = min(k, len(bundle["rental_coords"]))
     _, idx = bundle["rental_tree"].query([[x, y]], k=query_k)
     idx_arr = np.atleast_1d(idx[0])
     return {
+        # Wy 是附近租屋點 ln_rent 的平均值。
         "Wy": float(np.mean(bundle["rental_y"][idx_arr])),
+        # W_pet_friendly 是附近租屋點可養寵物比例的平均值。
         "W_pet_friendly": float(np.mean(bundle["rental_pet"][idx_arr])),
     }
 
@@ -215,10 +255,13 @@ def _build_raw_feature_row(
     x: float,
     y: float,
 ) -> dict[str, float]:
+    # 將使用者輸入、區位特徵、空間落後特徵合併成一列模型特徵。
+    # `dict[str, float]` 可讀成「文字欄位名稱對應到小數值」。
     row: dict[str, float] = {}
     row.update({key: float(value) for key, value in user_inputs.items()})
     row.update({key: float(value) for key, value in location_features.items()})
     row.update(estimate_spatial_lags(bundle, x, y))
+    # 交互作用特徵表示「兩個條件同時出現」可能造成的影響。
     row["inter_equip"] = row["pet_friendly"] * row["sum_equip_idx"]
     row["inter_apt"] = row["pet_friendly"] * row["apartment"]
     row["inter_elev"] = row["pet_friendly"] * row["elevator_building"]
@@ -236,6 +279,7 @@ def predict_rent_per_ping(
     x: float,
     y: float,
 ) -> dict[str, Any]:
+    # 將完整特徵列送入模型，並把 ln_rent 還原成每坪租金。
     raw_row = _build_raw_feature_row(bundle, user_inputs, location_features, x, y)
     model_row = pd.DataFrame([raw_row])
     model_row[CONTINUOUS_VARS] = bundle["scaler"].transform(model_row[CONTINUOUS_VARS])
@@ -249,6 +293,7 @@ def predict_rent_per_ping(
 
 
 def feature_description_table() -> pd.DataFrame:
+    # 將設定檔中的特徵說明整理成首頁可以顯示的表格。
     return pd.DataFrame(
         [{"Feature": col, "說明": FEATURE_DESCRIPTIONS.get(col, "")} for col in FEATURE_COLUMNS]
     )
