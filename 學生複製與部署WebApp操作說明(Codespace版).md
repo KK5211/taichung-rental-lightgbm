@@ -144,7 +144,10 @@ python -m pip install -r requirements.txt
 ### 1. 啟動
 
 ```bash
-python -m solara run app.py --host=0.0.0.0 --port=8765
+python -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+solara run app.py --host=0.0.0.0 --port=8765
 ```
 
 - 看到 `Solara server is starting at http://0.0.0.0:8765` 就是啟動了。App 執行期間終端機會一直被占用，這是正常的。
