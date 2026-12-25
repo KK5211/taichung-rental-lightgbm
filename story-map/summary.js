@@ -1,0 +1,1 @@
+window.STORY_SUMMARY=[{"group":"處理組 (0~1km)","post":0,"n":739,"median":103958.0},{"group":"處理組 (0~1km)","post":1,"n":481,"median":98003.0},{"group":"處理組 (1~2km)","post":0,"n":3018,"median":101622.0},{"group":"處理組 (1~2km)","post":1,"n":2715,"median":105629.0},{"group":"對照組 (3~5km)","post":0,"n":13770,"median":107877.0},{"group":"對照組 (3~5km)","post":1,"n":11708,"median":107915.0}];
