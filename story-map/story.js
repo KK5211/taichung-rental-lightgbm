@@ -50,7 +50,8 @@ function renderModel(name){
   const el=document.getElementById('effects');el.replaceChildren();
   const pct=x=>Math.expm1(Number(x))*100;
   for(const r of data.models.filter(r=>r['模型']===name)){
-    el.append(effect(r['處理項'],Number(r['百分比變化(%)']),pct(r['95% CI 下界']),pct(r['95% CI 上界']),`N = ${r.N} · p = ${r['p 值']}`));
+    const p=Number(r['p 值'])===0?'p < 0.0001（原表四捨五入）':'p = '+Number(r['p 值']).toFixed(4);
+    el.append(effect(r['處理項'],Number(r['百分比變化(%)']),pct(r['95% CI 下界']),pct(r['95% CI 上界']),`N = ${r.N} · ${p}`));
   }
   const rows=data.models.filter(r=>r['模型']===name);
   if(rows.length===2){
@@ -60,6 +61,22 @@ function renderModel(name){
     el.append(note);
   }
 }
+function modelTable(){
+  const details=document.createElement('details');
+  const summary=document.createElement('summary');summary.textContent='展開 M1–M4 完整迴歸表';details.append(summary);
+  const wrap=document.createElement('div');wrap.style.overflowX='auto';details.append(wrap);
+  const table=document.createElement('table');table.style.cssText='border-collapse:collapse;width:100%;font-size:0.9rem;margin:1rem 0';wrap.append(table);
+  const columns=['模型','處理項','係數(β)','百分比變化(%)','95% CI 下界','95% CI 上界','p 值','R²','N'];
+  const head=table.createTHead().insertRow();
+  for(const name of columns){const th=document.createElement('th');th.textContent=name;th.style.cssText='text-align:left;padding:8px;border-bottom:2px solid #abc';head.append(th)}
+  const body=table.createTBody();
+  for(const row of data.models){
+    const tr=body.insertRow();
+    for(const key of columns){const td=tr.insertCell();td.textContent=key==='p 值'?Number(row[key]).toFixed(4):key==='N'?Number(row[key]).toLocaleString('zh-TW'):String(row[key]);td.style.cssText='padding:8px;border-bottom:1px solid #ccd6df;white-space:nowrap'}
+  }
+  const note=document.createElement('p');note.className='sub';note.textContent='表內信賴區間為對數係數尺度，與 Notebook 相同。圖中區間以 exp(β) − 1 轉為百分比。p 值依原表保留四位小數。';details.append(note);
+  document.getElementById('effects').after(details);
+}
 function renderPlacebo(name){
   const el=document.getElementById('placebo');el.replaceChildren();
   for(const r of data.placebo.filter(r=>r['地點']===name)){
@@ -68,3 +85,4 @@ function renderPlacebo(name){
 }
 const models=[...new Set(data.models.map(r=>r['模型']))],sites=[...new Set(data.placebo.map(r=>r['地點']))];
 selectOptions('model',models,renderModel,models[models.length-1]);selectOptions('site',sites,renderPlacebo,sites[0]);
+modelTable();
