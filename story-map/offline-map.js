@@ -28,10 +28,6 @@ for(const district of (window.DISTRICTS||[])){
     if(Math.hypot(x-cx,y-cy)<300){const label=el('text',{x,y,fill:'#587269','font-size':15,'text-anchor':'middle','paint-order':'stroke',stroke:'#e7f1e8','stroke-width':3},labels);label.textContent=district.name}
   }
 }
-for(let x=-2000;x<=2000;x+=1000){
-  const px=cx+x/unit;el('line',{x1:px,x2:px,y1:cy-6500/unit,y2:cy+6500/unit,stroke:'#c5d7d0','stroke-width':1},scene);
-  const py=cy+x/unit;el('line',{x1:cx-6500/unit,x2:cx+6500/unit,y1:py,y2:py,stroke:'#c5d7d0','stroke-width':1},scene);
-}
 const ringLayer=el('g',{},scene);
 for(const r of [1000,2000,3000,5000]){
   el('circle',{cx,cy,r:r/unit,fill:'none',stroke:r===1000?'#d94735':r===2000?'#d18b28':'#287eaf','stroke-width':2,'stroke-dasharray':r===3000?'6 5':'none'},ringLayer);
